@@ -1,0 +1,426 @@
+---
+title: "R Notebook"
+output:
+  html_document:
+    df_print: paged
+---
+
+---
+title: "R Notebook"
+output: html_notebook
+---
+
+
+
+**read data**
+```{r}
+#file.choose()
+```
+
+```{r}
+df <- read.csv("C:\\Users\\SuzLiz\\OneDrive\\SEM 5\\Stat Modelling\\GROUP ASSIGNMENT\\DATASET\\data6.csv")
+head(df)
+```
+
+
+**data cleaning**
+
+1. check missing value
+```{r}
+# Check for missing values
+sum(is.na(df))  # Total number of missing values
+```
+2. check duplicate
+```{r}
+# Check for duplicate rows
+sum(duplicated(df))  # Total number of duplicate rows
+```
+
+3. check outlier
+
+```{r}
+# Boxplot for multiple variables 
+boxplot(df$TotalUsage, df$Resource_Capacity, df$Duration, df$UtilizationRate, 
+        names = c("Total User", "Resource Capacity", "Duration", "Utilization Rate"), 
+        col = c("lightblue", "lightgreen","yellow", "lightcoral"))
+
+
+```
+
+
+```{r}
+str(df)
+```
+
+
+4. drop unrelated features
+
+```{r}
+# Drop the Date and Time columns from the dataframe
+df <- df[, !names(df) %in% c("Date", "Time")]
+
+# Check the updated dataset
+head(df)
+
+```
+
+
+**eda**
+```{r}
+library(dplyr)         
+library(readr)         
+library(ggplot2)       
+library(DataExplorer)
+library(tidyr)
+create_report(data, output_file = "EDA_Report.html")
+```
+
+
+**feature selection**
+```{r}
+
+anova_result <- aov(TotalUsage  ~., data =df)
+
+# View the ANOVA table
+summary(anova_result)
+
+```
+
+```{r}
+# Remove the time and date columns from the dataset
+df <- subset(df, select = -c(Time, Date))
+head(df)
+```
+
+
+**modelling**
+
+```{r}
+full_model <- glm(TotalUsage~ ., data = df, family = "poisson")
+summary(full_model)
+```
+
+
+
+
+
+```{r}
+# Calculate the residual deviance and degrees of freedom
+deviance_value <- deviance(full_model)
+df_residual <- df.residual(full_model)
+
+# Compute dispersion statistic
+dispersion <- deviance_value / df_residual
+
+# Print the dispersion value
+cat("Dispersion statistic: ", dispersion, "\n")
+```
+
+
+
+
+
+
+```{r}
+full_model_refitted <- glm(TotalUsage ~., data = df, family = poisson,
+                            control = glm.control(epsilon = 1e-8, maxit = 50))
+summary(full_model_refitted)
+deviance_refitted <- deviance(full_model_refitted)
+df_residual_refitted <- df.residual(full_model_refitted)
+dispersion_refitted <- deviance_refitted / df_residual_refitted
+cat("Dispersion statistic (refitted model): ", dispersion_refitted, "\n")
+```
+
+
+
+
+
+
+
+**model adequacy checking**
+```{r}
+library(car)
+
+# Linearity check (Residual plot)
+plot(full_model, which = 1)
+
+# QQ plot
+qqnorm(residuals(full_model))
+qqline(residuals(full_model), col = "red")
+
+# Shapiro-Wilk test
+shapiro_test <- shapiro.test(residuals(full_model))
+print(shapiro_test)
+
+# Durbin-Watson test
+durbinWatsonTest(full_model)
+
+```
+
+1) log transformation
+```{r}
+# Apply log transformation to the response variable
+df$Log_TotalUsage <- log(df$TotalUsage)
+
+# Refit the Poisson model with the log-transformed response variable
+log_model <- glm(Log_TotalUsage ~ ., data = df, family = "poisson")
+
+# Visualize the transformed data
+hist(df$Log_TotalUsage, main = "Transformed Utilization Rate", 
+     xlab = "Transformed Total Usage", col = "lightblue", breaks = 30)
+
+
+
+# Check model summary
+summary(log_model)
+
+# Check residuals of the log-transformed model
+shapiro_test_log <- shapiro.test(residuals(log_model))
+print(shapiro_test_log)
+
+# Durbin-Watson test
+durbinWatsonTest(log_model)
+
+```
+
+
+
+2) Square Root Transformation
+
+```{r}
+# Apply square root transformation to the response variable TotalUsage
+df$sqrt_TotalUsage <- sqrt(df$TotalUsage)
+
+# Refit the model with the square root transformed response variable
+sqrt_model <- glm(sqrt_TotalUsage ~ ., data = df, family = "poisson")
+
+# Check model summary
+summary(sqrt_model)
+
+# Check residuals and diagnostics for the square root model
+# Shapiro-Wilk normality test
+shapiro_test_sqrt <- shapiro.test(residuals(sqrt_model))
+print(shapiro_test_sqrt)
+
+# Durbin-Watson test
+durbinWatsonTest(sqrt_model)
+
+# Visualize the transformed data
+hist(df$sqrt_TotalUsage, main = "Transformed Total Usage", 
+     xlab = "Transformed Total Usage", col = "lightblue", breaks = 30)
+
+```
+
+
+3) Box-Cox Transformation
+```{r}
+
+# Load necessary libraries
+library(MASS)
+library(car)  # For the Durbin-Watson test
+
+# Box-Cox transformation of the TotalUsage variable
+# Use glm for the transformation to find the best lambda
+boxcox_result <- boxcox(glm(TotalUsage ~ ., data = df, family = "poisson"), 
+                        lambda = seq(-2, 2, by = 0.1))
+
+# Extract the optimal lambda value
+lambda_optimal <- boxcox_result$x[which.max(boxcox_result$y)]
+print(paste("Optimal lambda for Box-Cox transformation: ", lambda_optimal))
+
+# Apply the transformation to the TotalUsage column
+if (lambda_optimal == 0) {
+  # Use natural log if lambda is 0
+  df$TotalUsage_transformed <- log(df$TotalUsage)
+} else {
+  # Apply the Box-Cox transformation for other lambda values
+  df$TotalUsage_transformed <- (df$TotalUsage^lambda_optimal - 1) / lambda_optimal
+}
+
+# Visualize the transformed data
+hist(df$TotalUsage_transformed, main = "Transformed Total Usage", 
+     xlab = "Transformed Total Usage", col = "lightblue", breaks = 30)
+
+# Refit the model with the Box-Cox transformed variable
+boxcox_model <- glm(TotalUsage_transformed ~ ., data = df, family = "gaussian")
+
+# Model summary
+summary(boxcox_model)
+
+# Check residuals and diagnostics for the Box-Cox model
+# Shapiro-Wilk normality test
+shapiro_test_boxcox <- shapiro.test(residuals(boxcox_model))
+print(shapiro_test_boxcox)
+
+# Durbin-Watson test
+durbinWatsonTest(boxcox_model)
+
+
+```
+
+
+1) null model
+```{r}
+null_model<- glm(TotalUsage ~1, family = poisson, data = df)
+summary(null_model)
+```
+```{r}
+# Check multicollinearity (VIF)
+#vif_values <- vif(full_model)
+#print(vif_values)
+```
+
+
+2)
+```{r}
+# Fit a GLM with interaction terms
+glm_model1 <- glm(TotalUsage ~UtilizationRate*Resource_Type, 
+                              data = df, family = poisson)
+
+# Summary of the model
+summary(glm_model1)
+```
+
+Different Resource_Type (e.g., "computers", "meeting rooms") may affect how TotalUsage behaves, as certain resources might be used more or less based on the type.
+
+```{r}
+# Fit GLM with interaction between Resource_Capacity and User_Type
+glm_model2 <- glm(TotalUsage ~ Resource_Capacity * User_Type + 
+                              Resource_Type + Purpose + 
+                              UtilizationRate + UtilizationCategory,
+                              data = df, family = poisson)
+
+# Summary of the model
+summary(glm_model2)
+
+```
+
+
+```{r}
+# Load necessary library
+library(lme4)
+
+# Fit a mixed-effects model with random intercepts for 'Resource_ID'
+mixed_model <- glmer(TotalUsage ~ Resource_Capacity * User_Type + 
+                             Resource_Type + Purpose + 
+                             UtilizationRate + UtilizationCategory + 
+                             (1 | Resource_ID), 
+                     data = df, family = poisson)
+
+# Summary of the mixed model
+summary(mixed_model)
+
+# Check AIC of the mixed model
+AIC(mixed_model)
+```
+
+
+```{r}
+# Fit an initial GLM model
+full_glm_model <- glm(TotalUsage ~ Resource_Capacity + User_Type + 
+                       Resource_Type + Purpose + 
+                       UtilizationRate + UtilizationCategory, 
+                       data = df, family = poisson)
+summary(full_glm_model)
+
+# Perform stepwise model selection
+stepwise_model <- step(full_glm_model, direction = "both")
+
+# Check the AIC of the stepwise model
+AIC(stepwise_model)
+
+```
+
+```{r}
+# Fit a model without interaction terms
+mixed_model_no_interaction <- glmer(TotalUsage ~ Resource_Capacity + User_Type + 
+                                          Resource_Type + Purpose + 
+                                          UtilizationRate + UtilizationCategory + 
+                                          (1 | Resource_ID), 
+                                      data = df, family = poisson)
+
+# Check the AIC
+AIC(mixed_model_no_interaction)
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+AIC BIC
+
+```{r}
+# AIC and BIC for the full model
+aic_full <- AIC(full_model)
+bic_full <- BIC(full_model)
+
+# AIC and BIC for the log-transformed model
+aic_log <- AIC(log_model)
+bic_log <- BIC(log_model)
+
+# AIC and BIC for the square root transformed model
+aic_sqrt <- AIC(sqrt_model)
+bic_sqrt <- BIC(sqrt_model)
+
+# AIC and BIC for the Box-Cox result (Box-Cox transformation is typically not a direct model)
+#aic_boxcox <- AIC(boxcox_result)
+#bic_boxcox <- BIC(boxcox_result)
+
+# AIC and BIC for the null model
+aic_null <- AIC(null_model)
+bic_null <- BIC(null_model)
+
+# AIC and BIC for the GLM with interaction (glm_model1)
+aic_glm1 <- AIC(glm_model1)
+bic_glm1 <- BIC(glm_model1)
+
+# AIC and BIC for the GLM with interaction between Resource_Capacity and User_Type (glm_model2)
+aic_glm2 <- AIC(glm_model2)
+bic_glm2 <- BIC(glm_model2)
+
+# AIC and BIC for the mixed model (mixed_model)
+aic_mixed <- AIC(mixed_model)
+bic_mixed <- BIC(mixed_model)
+
+# AIC and BIC for the full GLM model (full_glm_model)
+aic_full_glm <- AIC(full_glm_model)
+bic_full_glm <- BIC(full_glm_model)
+
+# AIC and BIC for the stepwise model
+aic_stepwise <- AIC(stepwise_model)
+bic_stepwise <- BIC(stepwise_model)
+
+# AIC and BIC for the mixed model without interaction (mixed_model_no_interaction)
+aic_mixed_no_interaction <- AIC(mixed_model_no_interaction)
+bic_mixed_no_interaction <- BIC(mixed_model_no_interaction)
+
+# Print AIC and BIC for all models
+cat("AIC and BIC for all models:\n")
+cat("Full Model: AIC =", aic_full, ", BIC =", bic_full, "\n")
+cat("Log-Transformed Model: AIC =", aic_log, ", BIC =", bic_log, "\n")
+cat("Square Root Transformed Model: AIC =", aic_sqrt, ", BIC =", bic_sqrt, "\n")
+cat("Box-Cox Result: AIC =", aic_boxcox, ", BIC =", bic_boxcox, "\n")
+cat("Null Model: AIC =", aic_null, ", BIC =", bic_null, "\n")
+cat("GLM Model 1 (Interaction UtilizationRate*Resource_Type): AIC =", aic_glm1, ", BIC =", bic_glm1, "\n")
+cat("GLM Model 2 (Interaction Resource_Capacity*User_Type): AIC =", aic_glm2, ", BIC =", bic_glm2, "\n")
+cat("Mixed Model: AIC =", aic_mixed, ", BIC =", bic_mixed, "\n")
+cat("Full GLM Model: AIC =", aic_full_glm, ", BIC =", bic_full_glm, "\n")
+cat("Stepwise Model: AIC =", aic_stepwise, ", BIC =", bic_stepwise, "\n")
+cat("Mixed Model (No Interaction): AIC =", aic_mixed_no_interaction, ", BIC =", bic_mixed_no_interaction, "\n")
+
+
+```
+
+
+
+
+
